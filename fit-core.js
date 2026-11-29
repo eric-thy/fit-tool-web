@@ -30026,20 +30026,81 @@ function pushPointsWithOffset(out, points, offsetMeters) {
     }
   }
 }
+// 首圈 / 尾圈如果还是「整圈拷贝」（首尾靠得很近），可以安全地旋转相位，
+// 让接缝点对上主路线，避免接缝处被连成一条横穿场地的直线。
+function isClosedLike(points) {
+  if (!Array.isArray(points) || points.length < 4) return false;
+  return distMeters(points[0], points[points.length - 1]) < 25;
+}
+function nearestPointIndex(points, target) {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const d = distMeters(points[i], target);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+function rotateOpenLoop(points, newStartIndex) {
+  const n = points.length;
+  if (!(n > 2) || newStartIndex <= 0 || newStartIndex >= n) return points;
+  return points.slice(newStartIndex).concat(points.slice(0, newStartIndex));
+}
+// 首圈：让最后一个点尽量靠近接点（起点换到相邻的下一个点）
+function alignFirstLapToJunction(firstLap, junction) {
+  if (!isClosedLike(firstLap)) return firstLap;
+  const index = nearestPointIndex(firstLap, junction);
+  if (index === firstLap.length - 1) return firstLap;
+  return rotateOpenLoop(firstLap, (index + 1) % firstLap.length);
+}
+// 尾圈：让第一个点尽量靠近接点
+function alignLastLapToJunction(lastLap, junction) {
+  if (!isClosedLike(lastLap)) return lastLap;
+  const index = nearestPointIndex(lastLap, junction);
+  if (index === 0) return lastLap;
+  return rotateOpenLoop(lastLap, index);
+}
+function chooseLoopRotation(basePoints, firstLap, lastLap) {
+  const n = basePoints.length - 1;
+  if (!(n > 2)) return basePoints;
+  const firstEnd = firstLap ? firstLap[firstLap.length - 1] : null;
+  const lastStart = lastLap ? lastLap[0] : null;
+  if (!firstEnd && !lastStart) return basePoints;
+  let best = 0;
+  let bestCost = Infinity;
+  for (let i = 0; i < n; i++) {
+    const vertex = basePoints[i];
+    let cost = 0;
+    if (firstEnd) cost += distMeters(vertex, firstEnd);
+    if (lastStart) cost += distMeters(vertex, lastStart);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = i;
+    }
+  }
+  return rotateClosedLoop(basePoints, best);
+}
 function buildAllPoints(points, laps, offsetMeters, loop, startPoints, endPoints) {
   const basePoints = loop ? buildClosedBasePoints(points) : points;
   const usedLaps = loop && laps > 0 ? laps : 1;
-  const firstLap =
+  const firstLapRaw =
     loop && Array.isArray(startPoints) && startPoints.length >= 2 ? startPoints : null;
-  const lastLap = loop && Array.isArray(endPoints) && endPoints.length >= 2 ? endPoints : null;
+  const lastLapRaw =
+    loop && Array.isArray(endPoints) && endPoints.length >= 2 ? endPoints : null;
 
-  // 主路线旋转到接点处起步：首圈终点优先，其次尾圈起点
-  let loopPoints = basePoints;
-  if (loop && basePoints.length >= 3) {
-    const junction = firstLap ? firstLap[firstLap.length - 1] : lastLap ? lastLap[0] : null;
-    if (junction) {
-      loopPoints = rotateClosedLoop(basePoints, nearestLoopIndex(basePoints, junction));
-    }
+  // 主路线旋转到「首圈终点 + 尾圈起点」总距离最短的那个顶点
+  let loopPoints = chooseLoopRotation(basePoints, firstLapRaw, lastLapRaw);
+
+  // 首圈 / 尾圈如果还是整圈拷贝，把它们的接缝点转到主路线的起终点上
+  let firstLap = firstLapRaw;
+  let lastLap = lastLapRaw;
+  if (loop && loopPoints.length >= 3) {
+    const junction = loopPoints[0];
+    if (firstLap) firstLap = alignFirstLapToJunction(firstLap, junction);
+    if (lastLap) lastLap = alignLastLapToJunction(lastLap, junction);
   }
 
   const allPoints = [];

@@ -195,6 +195,7 @@ let previewMarker = null;
 let previewMode = false;
 let previewRate = 15;
 let previewTicks = 0;
+let pendingSeamWarning = "";
 let previewSamples = [];
 let previewTotalTime = 0;
 let previewElapsed = 0;
@@ -909,7 +910,14 @@ function copyMainToActiveSegment() {
   }
   if (previewMode) exitPreviewMode();
   pushHistory();
-  segments[activeSegment] = clonePoints(segments.main);
+  // 复制的时候把接缝点对准主路线的起终点，避免接缝拉出直线：
+  //   首圈末尾要落在主路线起点上；尾圈开头要落在主路线起点上
+  const source = segments.main;
+  let copied = clonePoints(source);
+  if (activeSegment === "start" && source.length > 2) {
+    copied = clonePoints(source.slice(1).concat(source.slice(0, 1)));
+  }
+  segments[activeSegment] = copied;
   segmentEnabled[activeSegment] = true;
   resetEditingSelection();
   clearPreviewOverlay();
@@ -917,6 +925,34 @@ function copyMainToActiveSegment() {
   updateMessage(
     `已把主路线复制到${SEGMENT_LABELS[activeSegment]}：剪切缺口、拖两端、双击线加结点来改形状`
   );
+}
+
+// 检查接缝：返回需要提醒的文字（没有问题时返回空串）
+function seamWarningText() {
+  if (routeMode !== "loop" || segments.main.length < 2) return "";
+  const mainStart = segments.main[0];
+  const mainEnd = segments.main[segments.main.length - 1];
+  const parts = [];
+  if (segmentUsable("start")) {
+    const gap = haversineDistance(
+      segments.start[segments.start.length - 1].lat,
+      segments.start[segments.start.length - 1].lng,
+      mainStart.lat,
+      mainStart.lng
+    );
+    if (gap > 30) parts.push(`首圈终点离主路线起点 ${Math.round(gap)} 米`);
+  }
+  if (segmentUsable("end")) {
+    const gap = haversineDistance(
+      mainEnd.lat,
+      mainEnd.lng,
+      segments.end[0].lat,
+      segments.end[0].lng
+    );
+    if (gap > 30) parts.push(`尾圈起点离主路线终点 ${Math.round(gap)} 米`);
+  }
+  if (!parts.length) return "";
+  return `接缝偏大（${parts.join("，")}），生成时这里会出现直线；可把对应端点拖到主路线上。`;
 }
 
 // 反转方向：起点 / 终点换到另一端
@@ -1313,7 +1349,7 @@ function buildRouteExportData() {
     type: "FeatureCollection",
     properties: {
       name: "Fit Tool route",
-      tool: "Fit Tool v2.0",
+      tool: "Fit Tool v2.1",
       routeMode,
       lapCount: getLapCount(),
       routeOffset: getRouteOffset(),
@@ -1808,6 +1844,7 @@ async function generateFit() {
     updateMessage("请至少在地图上选择两个点形成主路线", true);
     return;
   }
+  const seamWarning = seamWarningText();
 
   const hrRest = parseInt(document.getElementById("hrRest").value, 10) || 60;
   const hrMax = parseInt(document.getElementById("hrMax").value, 10) || 180;
@@ -1894,7 +1931,9 @@ async function generateFit() {
       const blob = new Blob([result.bytes], { type: "application/vnd.ant.fit" });
       downloadBlob(blob, exportCount > 1 ? `run_${i + 1}.fit` : "run.fit");
     }
-    updateMessage(`已生成 ${exportCount} 个 FIT 文件并开始下载`);
+    updateMessage(
+      `已生成 ${exportCount} 个 FIT 文件并开始下载` + (seamWarning ? `（注意：${seamWarning}）` : "")
+    );
   } catch (e) {
     console.error(e);
     updateMessage((e && (e.message || e.error)) || "\u751F\u6210\u5931\u8D25", true);
@@ -2190,7 +2229,10 @@ function beginPreviewRun(data) {
       setPreviewButtons();
       const km = (data.totalDistanceMeters / 1000).toFixed(2);
       const minutes = (data.totalDurationSec / 60).toFixed(1);
-      updateMessage(`预览完成：${km} 公里 / ${minutes} 分钟，点「退出预览」回到路线图`);
+      updateMessage(
+        `预览完成：${km} 公里 / ${minutes} 分钟，点「退出预览」回到路线图` +
+          (pendingSeamWarning ? `（注意：${pendingSeamWarning}）` : "")
+      );
     }
   }, 33);
 }
@@ -2242,6 +2284,7 @@ async function previewActivity() {
     updateMessage("请至少在地图上选择两个点形成主路线", true);
     return;
   }
+  pendingSeamWarning = seamWarningText();
 
   const exportTimesContainer = document.getElementById("exportTimes");
   const timeInputs = exportTimesContainer

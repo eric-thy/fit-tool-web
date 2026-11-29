@@ -1,4 +1,4 @@
-# Fit Tool v2.0 · Web Edition
+# Fit Tool v2.1 · Web Edition
 
 **English** | [Chinese](README-zh.md)
 
@@ -20,6 +20,7 @@ Plan a running route (a campus track loop, for example), optionally reshape the 
 - **Cut between two vertices** — removes the shorter stretch between them, which opens a closed loop into an open path.
 - **Pan the whole segment** — press and drag the line.
 - **First / last lap** — the drawn main route is a closed loop; the *First lap* and *Last lap* replace the first and last lap. Start from *Copy main route*, cut a gap, drag the ends out (for example to run in from outside the track), then pick which endpoint is the start (or finish) with *Swap start/finish end*.
+- **Seam-safe junctions** — the main loop is rotated to the best vertex for the first/last lap, and closed copies of the loop are phase-aligned automatically, so no straight line is drawn across the map. A warning appears if a junction is still more than 30 m apart.
 - **Save / load routes** — export as GeoJSON (`FeatureCollection` with `main` / `start` / `end` segments), import GeoJSON, the legacy `{points:[...]}` shape, or a plain `[[lng,lat],...]` array. Invalid files never touch the current route.
 
 ## Laps and junctions
